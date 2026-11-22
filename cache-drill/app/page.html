@@ -39,7 +39,10 @@
           border-radius: 10px; padding: 1px 8px; color:#fff; background: var(--muted); }
   .p-pending { background:#6e7781; } .p-running { background:#1f6feb; }
   .p-success { background:var(--ok); } .p-failed { background:var(--bad); }
-  .p-waiting { background:var(--warn); }
+  .p-waiting { background:var(--warn); } .p-unsaved { background:#82071e; }
+  #save-alert { display:none; border:2px solid var(--bad); background:#ffebe9; color:#82071e;
+                border-radius:8px; padding:10px 14px; font-weight:600; }
+  #save-alert small { display:block; font-weight:400; margin-top:4px; color:inherit; }
   #confirm-panel { border: 2px solid var(--warn); background: #fff8c5; }
   #events { max-height: 300px; overflow-y: auto; font-family: ui-monospace, monospace;
             font-size: 12.5px; line-height: 1.7; }
@@ -53,6 +56,7 @@
 <header><h1>缓存重启恢复演练 · 值班确认台</h1></header>
 <main>
   <div id="banner" class="banner st-idle">加载中…</div>
+  <div id="save-alert"></div>
   <div class="err" id="err"></div>
 
   <div class="card">
@@ -111,7 +115,7 @@ const STATE_TEXT = {idle:"空闲", running:"运行中", paused:"已暂停",
 const STATE_CLASS = {idle:"st-idle", running:"st-running", paused:"st-paused",
   awaiting_confirm:"st-awaiting", success:"st-success", failed:"st-failed"};
 const STEP_STATUS = {pending:"待派发", running:"执行中", success:"成功",
-  failed:"失败", waiting:"待确认"};
+  failed:"失败", waiting:"待确认", unsaved:"结果未保存"};
 let lastState = null;
 
 function fmtTs(t){ if(!t) return "-";
@@ -150,10 +154,21 @@ function render(s){
   if(run.state === "failed")  sub = "演练失败";
   if(run.state === "awaiting_confirm") sub = "重启结果未明，等待值班员确认";
   if(run.state === "paused")  sub = "已停止派发后续步骤与重试";
+  if(run.save_blocked) sub = "结果已拿到但尚未保存，停在该步骤";
   b.className = "banner " + (STATE_CLASS[run.state] || "st-idle");
   b.innerHTML = text + (sub ? `<small>${sub}</small>` : "");
 
-  const runningLike = ["running","paused"].includes(run.state);
+  // 结果未保存提示：停在该步骤，写入恢复后自动补存
+  const alert = document.getElementById("save-alert");
+  if(run.save_blocked && s.pending_save){
+    const p = s.pending_save;
+    alert.style.display = "block";
+    alert.innerHTML = `⚠ 结果未保存：SQLite 暂时不可写，已停在「${STEP_NAMES[p.step_id] || p.step_id}」。`
+      + `<small>已拿到的结果：${p.detail}；写入恢复后自动补存原结果，不会重发请求。`
+      + `可照常暂停/恢复/重置。</small>`;
+  } else alert.style.display = "none";
+
+  const runningLike = ["running","paused"].includes(run.state) && !run.save_blocked;
   document.getElementById("btn-start").disabled  = run.state !== "idle";
   document.getElementById("btn-pause").disabled  = run.state !== "running";
   document.getElementById("btn-resume").disabled = run.state !== "paused";
